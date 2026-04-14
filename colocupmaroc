@@ -1,0 +1,465 @@
+{
+  "name": "colocup",
+  "version": "1.0.0",
+  "description": "Colocations Maroc - Rabat Casablanca Tanger",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "sqlite3": "^5.1.6",
+    "body-parser": "^1.20.2"
+  },
+  "engines": {
+    "node": ">=14.0.0"
+  }
+}
+
+const express = require("express");
+const sqlite3 = require("sqlite3").verbose();
+const bodyParser = require("body-parser");
+const path = require("path");
+
+const app = express();
+const db = new sqlite3.Database("./database.db");
+
+app.use(bodyParser.json());
+app.use(express.static("public"));
+
+// CORS + Headers SEO
+app.use((req, res, next) => {
+  res.header('Access-Control-Allow-Origin', '*');
+  res.header('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE');
+  res.set('X-Robots-Tag', 'index, follow');
+  next();
+});
+
+// SPA Routing
+app.get('*', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+// DB Setup (VOTRE CODE)
+db.serialize(() => {
+  db.run(`CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    username TEXT UNIQUE,
+    password TEXT
+  )`);
+
+  db.run(`CREATE TABLE IF NOT EXISTS listings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT,
+    price TEXT,
+    images TEXT
+  )`);
+
+  db.run(`CREATE TABLE IF NOT EXISTS bookings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER,
+    listing_id INTEGER,
+    paid INTEGER DEFAULT 0
+  )`);
+
+  // Listings par défaut
+  db.get("SELECT COUNT(*) as count FROM listings", (err, row) => {
+    if (row && row.count === 0) {
+      const listings = [
+        ['Studio Casablanca', '2900 MAD', 'images/room1.jpg'],
+        ['Colocation Kenitra', '1800 MAD', 'images/room2.jpg'],
+        ['Appartement Rabat', '4800 MAD', 'images/room3.jpg'],
+        ['Appartement Rabat', '3300 MAD', 'images/room4.jpg'],
+        ['Chambre Impériale Rabat', '5300 MAD', 'images/room5.jpg'],
+        ['Chambre Double Supérieur Rabat', '6700 MAD', 'images/room6.jpg'],
+        ['Studio Casablanca CFC', '3300 MAD', 'images/room7.jpg'],
+        ['Chambre Tanger luxueuse', '3100 MAD', 'images/room8.jpg'],
+        ['Chambre Rabat Hay Riad', '8100 MAD', 'images/room9.jpg'],
+        ['Chambre Rabat Agdal', '4800 MAD', 'images/room10.jpg'],
+        ['Studio Double CFC', '2300 MAD', 'images/room11.jpg'],
+        ['Chambre Villa Rabat', '10300 MAD', 'images/room12.jpg']
+      ];
+      
+      let stmt = db.prepare("INSERT INTO listings (title, price, images) VALUES (?, ?, ?)");
+      listings.forEach(listing => stmt.run(listing));
+      stmt.finalize();
+    }
+  });
+});
+
+// API Routes (VOTRE CODE)
+app.post("/register", (req, res) => {
+  const { username, password } = req.body;
+  db.run("INSERT INTO users (username, password) VALUES (?, ?)", [username, password], 
+    function(err) {
+      if (err) return res.status(400).send("Utilisateur existe");
+      res.json({ id: this.lastID, username });
+    });
+});
+
+app.post("/login", (req, res) => {
+  const { username, password } = req.body;
+  db.get("SELECT * FROM users WHERE username=? AND password=?", [username, password],
+    (err, row) => {
+      if (row) res.json(row);
+      else res.status(401).send("Invalid");
+    });
+});
+
+app.get("/listings", (req, res) => {
+  db.all("SELECT * FROM listings", (err, rows) => res.json(rows));
+});
+
+app.post("/book", (req, res) => {
+  const { user_id, listing_id } = req.body;
+  db.run("INSERT INTO bookings (user_id, listing_id, paid) VALUES (?, ?, 0)",
+    [user_id, listing_id],
+    function () { res.json({ booking_id: this.lastID }); }
+  );
+});
+
+app.post("/pay", (req, res) => {
+  const { booking_id } = req.body;
+  db.run("UPDATE bookings SET paid=1 WHERE id=?", [booking_id], () => res.send("Paid"));
+});
+
+// Sitemap SEO
+app.get("/sitemap.xml", (req, res) => {
+  const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://colocup.com</loc><priority>1.0</priority></url>
+  <url><loc>https://colocup.com/#listings</loc><priority>0.9</priority></url>
+</urlset>`;
+  res.header('Content-Type', 'application/xml');
+  res.send(sitemap);
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`🚀 Colocup live on port ${PORT}`));
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Colocup - Locations Maroc | Dès 1800 MAD</title>
+  <meta name="description" content="Appartements, studios, colocations à Rabat, Casablanca, Tanger. Réservez en ligne dès 1800 MAD/mois">
+  <meta name="keywords" content="colocation rabat, appartement casablanca, studio tanger, location maroc">
+  
+  <meta property="og:title" content="Colocup - Locations Maroc">
+  <meta property="og:description" content="Meilleures offres de logement au Maroc">
+  <meta property="og:image" content="/images/room1.jpg">
+  <meta property="og:url" content="https://colocup.com">
+  
+  <link rel="icon" href="/images/logo.png">
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav class="navbar">
+    <div class="nav-container">
+      <div class="logo">
+        <img src="images/logo.png" alt="Colocup" width="40" height="40">
+        <span>Colocup</span>
+      </div>
+      <ul class="nav-menu">
+        <li><a href="#home" class="nav-link active">Accueil</a></li>
+        <li><a href="#listings" class="nav-link" onclick="loadListings()">Annonces</a></li>
+        <li><a href="#login" class="nav-link" onclick="showAuth('login')">Connexion</a></li>
+        <li id="user-profile" style="display:none;"><span id="username"></span> | <a href="#" onclick="logout()">Déconnexion</a></li>
+      </ul>
+    </div>
+  </nav>
+
+  <main>
+    <!-- Hero Section -->
+    <section id="home" class="hero">
+      <div class="hero-content">
+        <h1>Trouvez votre <span class="highlight">logement idéal</span></h1>
+        <p class="hero-subtitle">Rabat, Casablanca, Tanger • Studios dès <strong>1 800 MAD</strong></p>
+        <div class="hero-buttons">
+          <button class="cta-btn primary" onclick="loadListings()">Voir les annonces</button>
+          <button class="cta-btn secondary" onclick="showAuth('register')">S'inscrire</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Listings -->
+    <section id="listings" class="listings-section hidden">
+      <div class="container">
+        <div class="section-header">
+          <h2>Nos meilleures offres</h2>
+          <p>12 logements disponibles • Triés par popularité</p>
+        </div>
+        <div id="listings-grid" class="listings-grid">
+          <div class="loading">Chargement des annonces...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Auth Modal -->
+    <div id="auth-modal" class="modal">
+      <div class="modal-content">
+        <span class="close" onclick="closeModal()">&times;</span>
+        <h3 id="modal-title">Connexion</h3>
+        <form id="auth-form">
+          <input type="text" id="username" placeholder="Nom d'utilisateur" required>
+          <input type="password" id="password" placeholder="Mot de passe" required>
+          <button type="submit" class="btn-full">Se connecter</button>
+        </form>
+        <div class="modal-toggle">
+          <span id="toggle-text">Pas de compte ? </span>
+          <a href="#" id="toggle-link" onclick="toggleAuth()">S'inscrire</a>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Poppins', sans-serif; line-height: 1.6; color: #333; overflow-x: hidden; }
+
+.navbar { 
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
+  padding: 1rem 0; 
+  position: fixed; 
+  width: 100%; 
+  top: 0; 
+  z-index: 1000; 
+  box-shadow: 0 2px 20px rgba(0,0,0,0.1);
+}
+.nav-container { 
+  max-width: 1200px; 
+  margin: 0 auto; 
+  padding: 0 2rem; 
+  display: flex; 
+  justify-content: space-between; 
+  align-items: center; 
+}
+.logo { 
+  color: white; 
+  font-weight: 700; 
+  font-size: 1.5rem; 
+  display: flex; 
+  align-items: center; 
+}
+.logo img { margin-right: 0.5rem; border-radius: 50%; }
+.nav-menu { display: flex; list-style: none; gap: 2rem; }
+.nav-link { 
+  color: white; 
+  text-decoration: none; 
+  font-weight: 500; 
+  transition: all 0.3s; 
+  padding: 0.5rem 0; 
+  position: relative;
+}
+.nav-link:hover, .nav-link.active { color: #ffeb3b; }
+.nav-link::after { 
+  content: ''; 
+  position: absolute; 
+  bottom: 0; 
+  left: 0; 
+  width: 0; 
+  height: 2px; 
+  background: #ffeb3b; 
+  transition: width 0.3s; 
+}
+.nav-link:hover::after, .nav-link.active::after { width: 100%; }
+
+.hero { 
+  background: linear-gradient(rgba(0,0,0,0.6), rgba(0,0,0,0.4)), url('images/room1.jpg'); 
+  background-size: cover; 
+  background-position: center; 
+  min-height: 100vh; 
+  display: flex; 
+  align-items: center; 
+  justify-content: center; 
+  text-align: center; 
+  color: white; 
+  padding-top: 80px;
+}
+.hero-content h1 { 
+  font-size: clamp(2.5rem, 5vw, 4rem); 
+  margin-bottom: 1rem; 
+  font-weight: 700; 
+}
+.highlight { 
+  background: linear-gradient(45deg, #ffeb3b, #ff6b6b); 
+  -webkit-background-clip: text; 
+  -webkit-text-fill-color: transparent; 
+  background-clip: text;
+}
+.hero-subtitle { font-size: 1.3rem; margin-bottom: 2rem; opacity: 0.95; }
+.hero-buttons { display: flex; gap: 1rem; flex-wrap: wrap; justify-content: center; }
+.cta-btn { 
+  padding: 1rem 2rem; 
+  border: none; 
+  border-radius: 50px; 
+  font-size: 1.1rem; 
+  font-weight: 600; 
+  cursor: pointer; 
+  transition: all 0.3s; 
+  text-decoration: none; 
+  display: inline-block;
+}
+.cta-btn.primary { 
+  background: linear-gradient(135deg, #ff6b6b, #ff8e8e); 
+  color: white; 
+  box-shadow: 0 10px 30px rgba(255,107,107,0.4);
+}
+.cta-btn.primary:hover { 
+  transform: translateY(-3px); 
+  box-shadow: 0 15px 40px rgba(255,107,107,0.6); 
+}
+.cta-btn.secondary { 
+  background: transparent; 
+  color: white; 
+  border: 2px solid white; 
+}
+.cta-btn.secondary:hover { 
+  background: white; 
+  color: #667eea; 
+}
+
+.container { max-width: 1200px; margin: 0 auto; padding: 5rem 2rem 2rem; }
+.section-header { text-align: center; margin-bottom: 3rem; }
+.section-header h2 { font-size: 2.5rem; margin-bottom: 0.5rem; color: #333; }
+.section-header p { color: #666; font-size: 1.1rem; }
+
+.listings-grid { 
+  display: grid; 
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); 
+  gap: 2rem; 
+}
+.loading { 
+  grid-column: 1/-1; 
+  text-align: center; 
+  padding: 3rem; 
+  font-size: 1.2rem; 
+  color: #666; 
+}
+
+.listing-card { 
+  background: white; 
+  border-radius: 24px; 
+  overflow: hidden; 
+  box-shadow: 0 20px 60px rgba(0,0,0,0.1); 
+  transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); 
+}
+.listing-card:hover { 
+  transform: translateY(-15px) scale(1.02); 
+  box-shadow: 0 30px 80px rgba(0,0,0,0.15); 
+}
+.listing-image { 
+  width: 100%; 
+  height: 240px; 
+  object-fit: cover; 
+}
+.listing-content { padding: 1.8rem; }
+.listing-title { 
+  font-size: 1.3rem; 
+  font-weight: 600; 
+  margin-bottom: 0.8rem; 
+  color: #333; 
+}
+.listing-price { 
+  color: #ff6b6b; 
+  font-size: 1.6rem; 
+  font-weight: 700; 
+  margin-bottom: 1.2rem; 
+}
+.book-btn { 
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
+  color: white; 
+  padding: 1rem 1.5rem; 
+  border: none; 
+  border-radius: 25px; 
+  cursor: pointer; 
+  width: 100%; 
+  font-weight: 600; 
+  transition: all 0.3s; 
+}
+.book-btn:hover { 
+  transform: scale(1.05); 
+  box-shadow: 0 10px 25px rgba(102,126,234,0.4); 
+}
+.book-btn:disabled { 
+  opacity: 0.6; 
+  cursor: not-allowed; 
+}
+
+.modal { 
+  display: none; 
+  position: fixed; 
+  z-index: 2000; 
+  left: 0; 
+  top: 0; 
+  width: 100%; 
+  height: 100%; 
+  background: rgba(0,0,0,0.6); 
+  backdrop-filter: blur(5px);
+}
+.modal-content { 
+  background: white; 
+  margin: 8% auto; 
+  padding: 2.5rem; 
+  width: 90%; 
+  max-width: 420px; 
+  border-radius: 24px; 
+  position: relative; 
+  animation: modalSlide 0.3s ease-out;
+}
+@keyframes modalSlide { 
+  from { opacity: 0; transform: translateY(-50px); } 
+  to { opacity: 1; transform: translateY(0); } 
+}
+.close { 
+  position: absolute; 
+  right: 1.5rem; 
+  top: 1.5rem; 
+  font-size: 2rem; 
+  cursor: pointer; 
+  color: #999; 
+}
+.close:hover { color: #333; }
+.modal-content h3 { margin-bottom: 1.5rem; text-align: center; color: #333; }
+#auth-form { display: flex; flex-direction: column; gap: 1.2rem; }
+#auth-form input { 
+  padding: 1rem 1.2rem; 
+  border: 2px solid #e1e5e9; 
+  border-radius: 12px; 
+  font-size: 1rem; 
+  transition: border-color 0.3s; 
+}
+#auth-form input:focus { 
+  outline: none; 
+  border-color: #667eea; 
+}
+.btn-full { 
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
+  color: white; 
+  padding: 1.1rem; 
+  border: none; 
+  border-radius: 12px; 
+  font-size: 1rem; 
+  font-weight: 600; 
+  cursor: pointer; 
+  transition: all 0.3s; 
+}
+.btn-full:hover { transform: translateY(-2px); box-shadow: 0 8px 25px rgba(102,126,234,0.4); }
+.modal-toggle { text-align: center; margin-top: 1.5rem; color: #666; }
+.modal-toggle a { color: #667eea; text-decoration: none; font-weight: 600; }
+
+.hidden { display: none !important; }
+
+@media (max-width: 768px) {
+  .nav-menu { gap: 1rem; }
+  .hero-buttons { flex-direction: column; align-items: center; }
+  .cta-btn { width: 100%; max-width: 280px; }
+  .listings-grid { grid-template-columns: 1fr; }
+  .container { padding: 4rem 1rem 2rem; }
+}
